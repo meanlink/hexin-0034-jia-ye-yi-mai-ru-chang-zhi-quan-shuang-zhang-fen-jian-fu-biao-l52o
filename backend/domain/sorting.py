@@ -1,6 +1,6 @@
 from core.errors import DomainError
 from core.jobs import enqueue
-from domain import calibration, decks, optical_lda, passages, runs
+from domain import calibration, decks, optical_lda, passages, pickup, runs
 
 
 def request(conn, code, actor):
@@ -34,10 +34,17 @@ def score(conn, code):
         flag = score >= 0.2
         if flag:
             suspects.append(index)
+        # 自然键 upsert：评分任务重跑或抽查重跑都只刷新同一条分数，不新增分数行。
         conn.execute(
             "INSERT INTO passage_classifications(run_code,feed_index,double_probability,disposition) "
-            "VALUES (%s,%s,%s,%s)", (code, index, score, "suspect" if flag else "single"),
+            "VALUES (%s,%s,%s,%s) ON CONFLICT (run_code,feed_index) DO UPDATE "
+            "SET double_probability=EXCLUDED.double_probability, disposition=EXCLUDED.disposition",
+            (code, index, score, "suspect" if flag else "single"),
         )
+    # 评分落库后幂等生成复核取件单与前三片叫片单（每片恰好一个取件项）。
+    ordered = pickup.materialize(conn, code)
     conn.execute("UPDATE feeder_runs SET state='scored' WHERE code=%s", (code,))
     return {"run_code": code, "scored": len(scanned), "suspect_indices": suspects,
-            "training_size": len(dataset), "calibration_max_id": run["calibration_max_id"]}
+            "training_size": len(dataset), "calibration_max_id": run["calibration_max_id"],
+            "pickup_items": len(ordered),
+            "called_indices": [item["feed_index"] for item in ordered[:3]]}

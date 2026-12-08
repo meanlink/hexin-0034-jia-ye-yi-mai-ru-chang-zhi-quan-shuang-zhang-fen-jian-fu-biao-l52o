@@ -1,7 +1,7 @@
 from collections import Counter
 
 from core.errors import DomainError
-from domain import decks, passages, runs
+from domain import decks, passages, pickup, runs
 
 
 def balance(conn, run):
@@ -34,4 +34,6 @@ def release(conn, code, actor):
         "UPDATE feeder_runs SET state='released',released_by=%s,released_at=now() WHERE code=%s RETURNING *",
         (actor, code),
     ).fetchone()
-    return {**released, "reconciliation": overview}
+    # 交盒瞬间冻结当时的前三片叫片与全部复标结果，供日后回看且不被重跑改写。
+    handover = pickup.record_handover_snapshot(conn, released, overview, actor)
+    return {**released, "reconciliation": overview, "handover": handover}

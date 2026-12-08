@@ -51,3 +51,11 @@ class Witness(BaseModel):
         if len(set(self.stub_serials)) != len(self.stub_serials):
             raise ValueError("Repeated serial within the same passage")
         return self
+
+
+class SpotCheck(BaseModel):
+    # 显式指定抽查的过片序号；与 sample_size 二选一，都缺省表示全批重跑。
+    feed_indices: Annotated[
+        list[Annotated[int, Field(ge=1, le=200)]], Field(max_length=200)
+    ] | None = None
+    sample_size: Annotated[int, Field(ge=1, le=200)] | None = None
